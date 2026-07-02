@@ -24,7 +24,7 @@ All generated output (source code, tests, docs) is written to an **isolated fold
 
 **Two layers:**
 1. **Orchestrator** (`src/orchestrator/`) — the primary system. DAG-based SDLC automation with 9 LLM agents, human approval gates, policy guardrails, retry/rollback, and audit-grade observability.
-2. **URL Shortener** (`src/url-shortener/`) — a pre-built baseline service used as the starting point for the Brownfield scenario (enhancing existing code). The Greenfield scenario generates its own version into `generated/<workflowId>/`.
+2. **URL Shortener** (`src/url-shortener/`) — a hand-built reference implementation used only for the pre-built unit/integration tests. All scenarios generate their own code into `generated/<workflowId>/`. The Brownfield scenario reads `generated/latest.json` to find the previous Greenfield run's output and enhances that — it never touches `src/url-shortener/`.
 
 See [docs/architecture.md](docs/architecture.md) for the full component map, DAG model, and design decisions.
 
