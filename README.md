@@ -1,25 +1,39 @@
-# Agentic SDLC Orchestrator — URL Shortener
+# Agentic SDLC Orchestrator
 
-An agentic system that automates the full software development lifecycle — requirements analysis, architecture design, code generation, testing, documentation, and release readiness — to build a production-quality URL shortener service.
+**Author:** Karan Singh Rajpurohit
 
-> **Assessment**: Agentic-Proficient Software Engineering — Schwab
+An AI-powered system that transforms a natural language requirement into production-ready code through a fully orchestrated Software Development Lifecycle (SDLC) pipeline — with human approval gates, policy guardrails, self-healing tests, and audit-grade observability.
+
+---
+
+## What It Does
+
+You give it a requirement. It runs the full SDLC autonomously:
+
+```
+Requirement → Requirements Analysis → Risk Assessment + Architecture (parallel)
+           → [Human Approval] → Code Generation → Testing (self-healing)
+           → Documentation → [Human Approval: Release Checklist] → Done
+```
+
+All generated output (source code, tests, docs) is written to an **isolated folder per run** — `generated/<workflowId>/` — never mixed with the orchestrator's own code.
 
 ---
 
 ## Architecture
 
-See [docs/architecture.md](docs/architecture.md) for the full architecture overview.
+**Two layers:**
+1. **Orchestrator** (`src/orchestrator/`) — the primary system. DAG-based SDLC automation with 9 LLM agents, human approval gates, policy guardrails, retry/rollback, and audit-grade observability.
+2. **URL Shortener** (`src/url-shortener/`) — a pre-built baseline service used as the starting point for the Brownfield scenario (enhancing existing code). The Greenfield scenario generates its own version into `generated/<workflowId>/`.
 
-**Two systems:**
-1. **Orchestrator** (`src/orchestrator/`) — the primary deliverable. DAG-based SDLC automation with LLM agents, human approval gates, policy guardrails, retry/rollback, and audit-grade observability.
-2. **URL Shortener** (`src/url-shortener/`) — the artifact the orchestrator produces. REST API with analytics, rate limiting, and custom aliases.
+See [docs/architecture.md](docs/architecture.md) for the full component map, DAG model, and design decisions.
 
 ---
 
 ## Prerequisites
 
 - Node.js 20+
-- An Anthropic API key
+- Either an Anthropic API key **or** AWS credentials with Bedrock access
 
 ---
 
@@ -45,7 +59,7 @@ ANTHROPIC_API_KEY=sk-ant-...your-key...
 LLM_PROVIDER=bedrock
 AWS_REGION=us-west-2
 ```
-AWS credentials are resolved automatically from `AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` env vars, `~/.aws/credentials`, or an instance role. Ensure `claude-sonnet-4-6` model access is enabled in Bedrock for your region.
+AWS credentials are resolved automatically from env vars, `~/.aws/credentials`, or an instance role. Ensure `claude-sonnet-4-6` model access is enabled in Bedrock for your region.
 
 ```bash
 # 3. Verify TypeScript compiles
@@ -54,69 +68,61 @@ npm run build
 
 ---
 
-## Running the Three Scenarios
+## Running the Scenarios
 
-Each scenario demonstrates a different dimension of the orchestrator.
-
-### Scenario 1: Greenfield
-Build the URL shortener from scratch.
-
-```bash
-npm run scenario:greenfield
-```
-
-What you'll see:
-- Requirements decomposition into tasks
-- Parallel Risk Assessment + Architecture execution
-- **Approval prompt**: review architecture before code generation starts
-- Code generation via LLM → PolicyGuardrails validation → disk write
-- Jest test execution
-- Documentation generation
-- **Approval prompt**: final release gate sign-off
-
-### Scenario 2: Brownfield
-Add custom alias support to the existing service.
-
-```bash
-npm run scenario:brownfield
-```
-
-What you'll see:
-- Codebase scan of existing source files
-- Impact analysis: which files must change
-- **Approval prompt**: approve modifications to existing code
-- Incremental code generation (delta only)
-- Regression + new feature tests
-
-### Scenario 3: Ambiguous
-"Make it more reliable" — intentionally vague.
-
-```bash
-npm run scenario:ambiguous
-```
-
-What you'll see:
-- Ambiguity detection at requirements stage
-- 3 distinct interpretations surfaced
-- **Approval prompt**: you pick which interpretation to implement
-- Orchestrator builds the sub-DAG for your chosen interpretation
-
-### Scenario 4: Dashboard (Visual)
-Watch the DAG execute live in a browser. Approval gates become interactive modal buttons.
+### Dashboard (Recommended — visual real-time execution)
 
 ```bash
 npm run scenario:dashboard
 # Open http://localhost:4000
 ```
 
-What you'll see:
-- Real-time DAG with nodes lighting up as each stage transitions state
-- Parallel stages shown side-by-side at the same level
-- Approval checkpoint modal — click Approve/Reject/Defer instead of terminal prompts
-- Live metrics sidebar: success rate, retries, duration
-- Streaming audit log panel
+Select a scenario, click **Run Scenario**, and watch the DAG execute live. Approval checkpoints become interactive modal buttons showing the prior stage output so you can review before deciding.
 
-### Non-interactive demo (skip approval prompts)
+---
+
+### Scenario 1: Greenfield — Build from scratch
+
+```bash
+npm run scenario:greenfield
+```
+
+Generates a complete URL shortener service from zero into `generated/<workflowId>/`.
+
+**Approval gates:**
+1. After Architecture completes → review design before code generation
+2. After Release Readiness report → final go/no-go decision
+
+---
+
+### Scenario 2: Brownfield — Enhance existing code
+
+```bash
+npm run scenario:brownfield
+```
+
+Adds custom alias support to the existing generated service. Scans `generated/latest.json` to find the previous run's output, runs impact analysis, then makes targeted changes.
+
+**Approval gate:** After impact analysis → review which files will change before any modification
+
+---
+
+### Scenario 3: Ambiguous — Handle vague requirements
+
+```bash
+npm run scenario:ambiguous
+```
+
+Requirement: *"Make it more reliable"* — intentionally vague. The orchestrator surfaces 3 distinct interpretations and halts until the engineer selects one.
+
+**Approval gates:**
+1. After Requirements → pick which interpretation to implement
+2. After Architecture → review design before code generation
+3. After Release Readiness → final sign-off
+
+---
+
+### Non-interactive (skip approval prompts)
 
 ```bash
 AUTO_APPROVE=true npm run scenario:greenfield
@@ -124,22 +130,26 @@ AUTO_APPROVE=true npm run scenario:greenfield
 
 ---
 
-## Running the URL Shortener Service Directly
+## Generated Output
 
-```bash
-# Start the server
-npx ts-node src/url-shortener/server.ts
+Every workflow run creates an isolated folder:
 
-# Create a short URL
-curl -X POST http://localhost:3000/api/urls \
-  -H "Content-Type: application/json" \
-  -d '{"originalUrl": "https://example.com/very/long/path"}'
+```
+generated/
+├── latest.json                ← points to the most recent run (Brownfield uses this)
+└── wf-<workflowId>/
+    ├── src/                   ← generated source code
+    ├── tests/                 ← generated test files
+    └── docs/
+        ├── api-spec.yaml      ← OpenAPI 3.0 spec
+        ├── api-spec.md        ← API reference
+        ├── setup-instructions.md
+        └── release-readiness.md   ← review this before approving the release gate
+```
 
-# Redirect (follow redirect)
-curl -L http://localhost:3000/<shortCode>
-
-# Analytics
-curl http://localhost:3000/api/urls/<shortCode>/analytics
+The terminal prints the exact path at workflow end:
+```
+  Output   : ./generated/wf-abc123
 ```
 
 ---
@@ -147,68 +157,22 @@ curl http://localhost:3000/api/urls/<shortCode>/analytics
 ## Running Tests
 
 ```bash
-# All tests
-npm test
-
-# Unit tests only
-npm run test:unit
-
-# Integration tests only
-npm run test:integration
-
-# With coverage report
-npm run test:coverage
-```
-
----
-
-## Generated Output
-
-Every workflow run creates an isolated output folder:
-
-```
-generated/
-├── latest.json            ← points to the most recent run (used by Brownfield)
-└── wf-<workflowId>/
-    ├── src/               ← generated source code
-    ├── tests/             ← generated tests
-    └── docs/
-        ├── api-spec.yaml
-        ├── api-spec.md
-        ├── setup-instructions.md
-        └── release-readiness.md
-```
-
-When the **Release Gate approval** modal appears, open `generated/<workflowId>/docs/release-readiness.md` to review the checklist before clicking Approve or Reject.
-
-The terminal prints the exact path at workflow end:
-```
-  Output   : C:\...\url-shortener-agent\generated\wf-abc123
+npm test                  # all tests
+npm run test:unit         # unit tests only
+npm run test:integration  # integration tests only
+npm run test:coverage     # with coverage report
 ```
 
 ---
 
 ## Audit Logs
 
-Every workflow run produces an append-only JSONL audit log:
+Every workflow run produces structured audit artifacts:
 
-```
-audit-logs/workflow-audit-<workflowId>.jsonl
-```
-
-Each line is a structured JSON event: stage transitions, approval decisions, retries, rollbacks, policy violations, and re-planning events. All events carry workflow and trace correlation IDs.
-
----
-
-## Decision Lineage
-
-Every agent decision (why SQLite, why base62, which ambiguity interpretation) is recorded to:
-
-```
-audit-logs/context/<workflowId>.json
-```
-
-The lineage includes description, rationale, alternatives considered, and trade-offs for every decision made during the workflow.
+| File | Contents |
+|---|---|
+| `audit-logs/workflow-audit-<id>.jsonl` | Append-only JSONL — every state transition, approval decision, retry, rollback, policy violation |
+| `audit-logs/context/<id>.json` | Decision lineage — every agent decision with rationale, alternatives, and trade-offs |
 
 ---
 
@@ -217,8 +181,7 @@ The lineage includes description, rationale, alternatives considered, and trade-
 | Document | Description |
 |---|---|
 | [docs/scenarios.md](docs/scenarios.md) | Three scenarios — decomposition, orchestration, validation for each |
-| [docs/architecture.md](docs/architecture.md) | Component map, DAG model, state machine, SOLID mapping |
-| [docs/orchestration-model.md](docs/orchestration-model.md) | Entry/exit gates, parallel paths, approval checkpoints, resilience flow, re-planning |
-| [docs/engineering-summary.md](docs/engineering-summary.md) | Plan, rationale, risks, trade-offs, assumptions, limitations |
-| [docs/api-spec.yaml](docs/api-spec.yaml) | OpenAPI 3.0 spec — static baseline (also generated at runtime by DocumentationStage) |
-| `docs/release-readiness.md` | Release checklist (generated by ReleaseReadinessStage at runtime) |
+| [docs/architecture.md](docs/architecture.md) | Component map, DAG model, state machine, SOLID mapping, output isolation |
+| [docs/orchestration-model.md](docs/orchestration-model.md) | Entry/exit gates, parallel paths, approval timing, self-healing loop, re-planning |
+| [docs/engineering-summary.md](docs/engineering-summary.md) | Plan, rationale, risks, trade-offs, assumptions, limitations, future enhancements |
+| [docs/api-spec.yaml](docs/api-spec.yaml) | OpenAPI 3.0 spec for the URL shortener API |

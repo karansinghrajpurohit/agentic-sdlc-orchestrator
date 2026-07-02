@@ -1,7 +1,7 @@
 {
-  "name": "url-shortener-agent",
+  "name": "agentic-sdlc-orchestrator",
   "version": "1.0.0",
-  "description": "Agentic SDLC orchestration system that builds a URL shortener service end-to-end",
+  "description": "AI-powered SDLC orchestrator that transforms a requirement into production-ready code through an agentic DAG pipeline with human approval checkpoints, policy guardrails, and self-healing test loops.",
   "main": "dist/main.js",
   "scripts": {
     "build": "tsc",
@@ -28,7 +28,7 @@
     "url-shortener",
     "anthropic"
   ],
-  "author": "Karan Rajpurohit",
+  "author": "Karan Singh Rajpurohit <karansinghrajpurohit1999@gmail.com>",
   "license": "MIT",
   "dependencies": {
     "@anthropic-ai/bedrock-sdk": "^0.32.0",
@@ -63,5 +63,6 @@
     "ts-jest": "^29.1.4",
     "ts-node": "^10.9.2",
     "typescript": "^5.4.5"
-  }
+  },
+  "homepage": "https://github.com/karansinghrajpurohit/agentic-sdlc-orchestrator"
 }
