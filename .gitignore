@@ -1,0 +1,16 @@
+node_modules/
+dist/
+dist-test/
+coverage/
+.env
+data/
+*.js.map
+*.d.ts.map
+
+# Generated output and audit logs are gitignored by default.
+# To include a sample run as evidence for the assessment, remove the
+# specific run folder from these patterns using:
+#   git add -f generated/wf-<id>/
+#   git add -f audit-logs/workflow-audit-wf-<id>.jsonl
+audit-logs/
+generated/

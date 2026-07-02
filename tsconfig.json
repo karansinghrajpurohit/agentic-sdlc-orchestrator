@@ -1,0 +1,40 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "commonjs",
+    "lib": ["ES2020"],
+    "outDir": "./dist",
+    "rootDir": "./src",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "experimentalDecorators": true,
+    "emitDecoratorMetadata": true,
+    "moduleResolution": "node",
+    "baseUrl": ".",
+    "paths": {
+      "@orchestrator/*": ["src/orchestrator/*"],
+      "@url-shortener/*": ["src/url-shortener/*"],
+      "@shared/*": ["src/shared/*"],
+      "@scenarios/*": ["src/scenarios/*"]
+    }
+  },
+  "include": [
+    "src/orchestrator/**/*",
+    "src/dashboard/**/*",
+    "src/scenarios/**/*",
+    "src/shared/**/*",
+    "src/main.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "tests",
+    "src/url-shortener/**/*"
+  ]
+}

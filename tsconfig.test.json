@@ -1,0 +1,17 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "./dist-test"
+  },
+  "include": [
+    "src/orchestrator/**/*",
+    "src/dashboard/**/*",
+    "src/scenarios/**/*",
+    "src/shared/**/*",
+    "src/main.ts",
+    "tests/unit/orchestrator/**/*",
+    "tests/helpers/**/*"
+  ],
+  "exclude": ["node_modules", "dist", "src/url-shortener/**/*"]
+}

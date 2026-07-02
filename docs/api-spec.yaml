@@ -1,0 +1,926 @@
+openapi: 3.0.3
+info:
+  title: URL Shortener API
+  description: >
+    A production-grade URL shortener supporting custom aliases, TTL-based expiry,
+    per-link analytics, and management token authorization. All error responses
+    follow a consistent JSON envelope. Rate limiting is enforced per IP on
+    write and redirect endpoints.
+  version: 1.0.0
+  contact:
+    name: API Support
+    email: support@example.com
+  license:
+    name: MIT
+
+servers:
+  - url: https://short.example.com
+    description: Production
+  - url: http://localhost:3000
+    description: Local development
+
+tags:
+  - name: Links
+    description: Create and manage shortened URLs
+  - name: Analytics
+    description: Click analytics for shortened URLs
+  - name: System
+    description: Health and readiness probes
+
+paths:
+
+  /shorten:
+    post:
+      operationId: createShortUrl
+      tags: [Links]
+      summary: Create a shortened URL
+      description: >
+        Accepts a long URL with an optional custom alias and TTL (in seconds).
+        Returns the generated short URL and a management token required for
+        subsequent read, delete, and analytics operations on this link.
+        Rate limited to 20 requests per minute per IP.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ShortenRequest'
+            examples:
+              minimal:
+                summary: Long URL only
+                value:
+                  url: "https://www.example.com/some/very/long/path?with=query&params=true"
+              withAlias:
+                summary: Custom alias and TTL
+                value:
+                  url: "https://www.example.com/product/launch-2024"
+                  alias: "launch24"
+                  ttl: 604800
+      responses:
+        '201':
+          description: Short URL created successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ShortenResponse'
+              examples:
+                generated:
+                  summary: Auto-generated code
+                  value:
+                    shortUrl: "https://short.example.com/aB3xK7z"
+                    code: "aB3xK7z"
+                    originalUrl: "https://www.example.com/some/very/long/path?with=query&params=true"
+                    managementToken: "tok_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"
+                    expiresAt: null
+                    createdAt: "2024-03-15T10:30:00.000Z"
+                withAlias:
+                  summary: Custom alias with TTL
+                  value:
+                    shortUrl: "https://short.example.com/launch24"
+                    code: "launch24"
+                    originalUrl: "https://www.example.com/product/launch-2024"
+                    managementToken: "tok_f6e5d4c3b2a1f6e5d4c3b2a1f6e5d4c3"
+                    expiresAt: "2024-03-22T10:30:00.000Z"
+                    createdAt: "2024-03-15T10:30:00.000Z"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /{code}:
+    get:
+      operationId: redirectToOriginalUrl
+      tags: [Links]
+      summary: Redirect to original URL
+      description: >
+        Resolves the short code to the original URL and issues a redirect.
+        Returns 302 Found by default (suitable for most use cases). Pass
+        ?permanent=true to receive a 301 Moved Permanently response, which
+        browsers and CDNs may cache aggressively. Click events are recorded
+        asynchronously and do not affect redirect latency. Returns 404 if the
+        code does not exist or has expired. Rate limited to 200 requests per
+        minute per IP.
+      parameters:
+        - $ref: '#/components/parameters/CodePath'
+        - name: permanent
+          in: query
+          required: false
+          description: >
+            Set to true to receive a 301 Moved Permanently redirect instead
+            of the default 302 Found. Use with caution — 301 responses are
+            cached by clients and cannot be easily revoked.
+          schema:
+            type: boolean
+            default: false
+          example: false
+      responses:
+        '301':
+          description: Permanent redirect (opt-in via ?permanent=true)
+          headers:
+            Location:
+              description: The original long URL
+              schema:
+                type: string
+                format: uri
+              example: "https://www.example.com/some/very/long/path?with=query&params=true"
+        '302':
+          description: Temporary redirect to the original URL (default)
+          headers:
+            Location:
+              description: The original long URL
+              schema:
+                type: string
+                format: uri
+              example: "https://www.example.com/some/very/long/path?with=query&params=true"
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /{code}/info:
+    get:
+      operationId: getShortUrlInfo
+      tags: [Links]
+      summary: Retrieve short URL metadata
+      description: >
+        Returns metadata for the specified short URL including the original URL,
+        creation timestamp, expiry, and click count. Requires the management
+        token issued at creation time in the Authorization header as a Bearer token.
+      parameters:
+        - $ref: '#/components/parameters/CodePath'
+      security:
+        - ManagementToken: []
+      responses:
+        '200':
+          description: Short URL metadata retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UrlInfo'
+              example:
+                code: "aB3xK7z"
+                shortUrl: "https://short.example.com/aB3xK7z"
+                originalUrl: "https://www.example.com/some/very/long/path?with=query&params=true"
+                createdAt: "2024-03-15T10:30:00.000Z"
+                expiresAt: null
+                totalClicks: 142
+                active: true
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /{code}/analytics:
+    get:
+      operationId: getShortUrlAnalytics
+      tags: [Analytics]
+      summary: Retrieve aggregated click analytics
+      description: >
+        Returns aggregated click analytics for the specified short URL:
+        a daily time-series of click counts, the top 10 referrers by click
+        volume, and the total click count. Requires the management token
+        issued at creation time in the Authorization header as a Bearer token.
+      parameters:
+        - $ref: '#/components/parameters/CodePath'
+        - name: from
+          in: query
+          required: false
+          description: >
+            Start of the analytics date range (inclusive), in ISO 8601 date
+            format. Defaults to 30 days before the current date.
+          schema:
+            type: string
+            format: date
+          example: "2024-02-14"
+        - name: to
+          in: query
+          required: false
+          description: >
+            End of the analytics date range (inclusive), in ISO 8601 date
+            format. Defaults to the current date.
+          schema:
+            type: string
+            format: date
+          example: "2024-03-15"
+      security:
+        - ManagementToken: []
+      responses:
+        '200':
+          description: Analytics data retrieved successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsResponse'
+              example:
+                code: "aB3xK7z"
+                totalClicks: 142
+                timeSeries:
+                  - date: "2024-03-13"
+                    clicks: 38
+                  - date: "2024-03-14"
+                    clicks: 61
+                  - date: "2024-03-15"
+                    clicks: 43
+                topReferrers:
+                  - referrer: "https://twitter.com"
+                    clicks: 74
+                  - referrer: "https://news.ycombinator.com"
+                    clicks: 31
+                  - referrer: "direct"
+                    clicks: 22
+                  - referrer: "https://reddit.com"
+                    clicks: 15
+                rangeFrom: "2024-03-13"
+                rangeTo: "2024-03-15"
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /{code}:
+    delete:
+      operationId: deleteShortUrl
+      tags: [Links]
+      summary: Permanently delete a short URL
+      description: >
+        Permanently deletes the short URL record and all associated click
+        analytics data. This operation is irreversible. The short code becomes
+        available for re-use after deletion. Requires the management token
+        issued at creation time in the Authorization header as a Bearer token.
+      parameters:
+        - $ref: '#/components/parameters/CodePath'
+      security:
+        - ManagementToken: []
+      responses:
+        '200':
+          description: Short URL and analytics data deleted successfully
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeleteResponse'
+              example:
+                message: "Short URL aB3xK7z and all associated data have been permanently deleted."
+                code: "aB3xK7z"
+                deletedAt: "2024-03-15T14:22:10.000Z"
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '500':
+          $ref: '#/components/responses/InternalServerError'
+
+  /health:
+    get:
+      operationId: healthCheck
+      tags: [System]
+      summary: Liveness probe
+      description: >
+        Returns 200 OK if the Node.js process is running. Does not check
+        database connectivity or cache status. Intended for use with container
+        orchestration liveness probes (e.g., Kubernetes livenessProbe).
+      responses:
+        '200':
+          description: Process is alive
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HealthResponse'
+              example:
+                status: "ok"
+                timestamp: "2024-03-15T10:30:00.000Z"
+
+  /ready:
+    get:
+      operationId: readinessCheck
+      tags: [System]
+      summary: Readiness probe
+      description: >
+        Returns 200 OK if the service is ready to accept traffic. Verifies
+        SQLite database connectivity and in-memory LRU cache operational status.
+        Returns 503 if either dependency is unavailable. Intended for use with
+        container orchestration readiness probes (e.g., Kubernetes readinessProbe).
+      responses:
+        '200':
+          description: Service is ready to accept traffic
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+              example:
+                status: "ready"
+                timestamp: "2024-03-15T10:30:00.000Z"
+                checks:
+                  database:
+                    status: "ok"
+                    latencyMs: 2
+                  cache:
+                    status: "ok"
+                    entries: 847
+                    maxEntries: 10000
+        '503':
+          description: Service is not ready — one or more dependency checks failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadinessResponse'
+              example:
+                status: "unavailable"
+                timestamp: "2024-03-15T10:30:00.000Z"
+                checks:
+                  database:
+                    status: "error"
+                    error: "SQLITE_CANTOPEN: unable to open database file"
+                    latencyMs: null
+                  cache:
+                    status: "ok"
+                    entries: 0
+                    maxEntries: 10000
+
+components:
+
+  securitySchemes:
+    ManagementToken:
+      type: http
+      scheme: bearer
+      bearerFormat: Management Token
+      description: >
+        Management token issued in the response body of POST /shorten.
+        Must be supplied as a standard Bearer token in the Authorization header:
+        Authorization: Bearer tok_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4
+
+  parameters:
+    CodePath:
+      name: code
+      in: path
+      required: true
+      description: >
+        The short code identifying a URL. Auto-generated codes are 7 characters
+        of base62 ([A-Za-z0-9]). Custom aliases are 3–32 characters and must
+        match the pattern [A-Za-z0-9_-]+.
+      schema:
+        type: string
+        minLength: 3
+        maxLength: 32
+        pattern: '^[A-Za-z0-9_-]+$'
+      example: "aB3xK7z"
+
+  schemas:
+
+    ShortenRequest:
+      type: object
+      required: [url]
+      properties:
+        url:
+          type: string
+          format: uri
+          description: >
+            The original long URL to shorten. Must be an absolute URL with
+            http or https scheme. Maximum length 2048 characters.
+          maxLength: 2048
+          example: "https://www.example.com/some/very/long/path?with=query&params=true"
+        alias:
+          type: string
+          description: >
+            Optional custom alias to use as the short code. Must be 3–32
+            characters and contain only alphanumeric characters, hyphens, or
+            underscores. Returns 409 if the alias is already taken.
+          minLength: 3
+          maxLength: 32
+          pattern: '^[A-Za-z0-9_-]+$'
+          example: "launch24"
+        ttl:
+          type: integer
+          description: >
+            Optional time-to-live in seconds from the moment of creation.
+            After this duration elapses the short URL will return 410 Gone.
+            Minimum 60 seconds. Omit or set to null for no expiry.
+          minimum: 60
+          nullable: true
+          example: 604800
+
+    ShortenResponse:
+      type: object
+      required:
+        - shortUrl
+        - code
+        - originalUrl
+        - managementToken
+        - createdAt
+      properties:
+        shortUrl:
+          type: string
+          format: uri
+          description: The fully-qualified shortened URL ready for distribution.
+          example: "https://short.example.com/aB3xK7z"
+        code:
+          type: string
+          description: The short code segment of the URL.
+          example: "aB3xK7z"
+        originalUrl:
+          type: string
+          format: uri
+          description: The original long URL that was shortened.
+          example: "https://www.example.com/some/very/long/path?with=query&params=true"
+        managementToken:
+          type: string
+          description: >
+            Opaque bearer token required to access info, analytics, and delete
+            endpoints for this URL. Store this securely — it cannot be recovered.
+          example: "tok_a1b2c3d4e5f6a1b2c3d4e5f6a1b2c3d4"
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: >
+            ISO 8601 timestamp at which this short URL will expire, or null
+            if no TTL was specified.
+          example: "2024-03-22T10:30:00.000Z"
+        createdAt:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp at which this short URL was created.
+          example: "2024-03-15T10:30:00.000Z"
+
+    UrlInfo:
+      type: object
+      required:
+        - code
+        - shortUrl
+        - originalUrl
+        - createdAt
+        - totalClicks
+        - active
+      properties:
+        code:
+          type: string
+          description: The short code.
+          example: "aB3xK7z"
+        shortUrl:
+          type: string
+          format: uri
+          description: The fully-qualified shortened URL.
+          example: "https://short.example.com/aB3xK7z"
+        originalUrl:
+          type: string
+          format: uri
+          description: The original long URL.
+          example: "https://www.example.com/some/very/long/path?with=query&params=true"
+        createdAt:
+          type: string
+          format: date-time
+          description: ISO 8601 creation timestamp.
+          example: "2024-03-15T10:30:00.000Z"
+        expiresAt:
+          type: string
+          format: date-time
+          nullable: true
+          description: ISO 8601 expiry timestamp, or null if no TTL.
+          example: null
+        totalClicks:
+          type: integer
+          minimum: 0
+          description: Total number of redirect events recorded for this short URL.
+          example: 142
+        active:
+          type: boolean
+          description: >
+            False if the URL has passed its TTL or has been manually
+            deactivated. A false value means redirects will return 410.
+          example: true
+
+    AnalyticsResponse:
+      type: object
+      required:
+        - code
+        - totalClicks
+        - timeSeries
+        - topReferrers
+        - rangeFrom
+        - rangeTo
+      properties:
+        code:
+          type: string
+          description: The short code these analytics belong to.
+          example: "aB3xK7z"
+        totalClicks:
+          type: integer
+          minimum: 0
+          description: Total clicks within the requested date range.
+          example: 142
+        timeSeries:
+          type: array
+          description: >
+            Daily click counts for each calendar day within the requested
+            range. Days with zero clicks are omitted.
+          items:
+            $ref: '#/components/schemas/TimeSeriesPoint'
+        topReferrers:
+          type: array
+          description: >
+            Up to 10 referrers ranked by click count descending within the
+            requested date range. Clicks with no Referer header are grouped
+            under the string "direct".
+          maxItems: 10
+          items:
+            $ref: '#/components/schemas/ReferrerCount'
+        rangeFrom:
+          type: string
+          format: date
+          description: Actual start date used for the query (ISO 8601 date).
+          example: "2024-03-13"
+        rangeTo:
+          type: string
+          format: date
+          description: Actual end date used for the query (ISO 8601 date).
+          example: "2024-03-15"
+
+    TimeSeriesPoint:
+      type: object
+      required: [date, clicks]
+      properties:
+        date:
+          type: string
+          format: date
+          description: Calendar date in ISO 8601 format.
+          example: "2024-03-14"
+        clicks:
+          type: integer
+          minimum: 0
+          description: Number of redirect events recorded on this date.
+          example: 61
+
+    ReferrerCount:
+      type: object
+      required: [referrer, clicks]
+      properties:
+        referrer:
+          type: string
+          description: >
+            The referring domain or URL, or the string "direct" for clicks
+            with no Referer header.
+          example: "https://twitter.com"
+        clicks:
+          type: integer
+          minimum: 0
+          description: Number of clicks attributed to this referrer.
+          example: 74
+
+    DeleteResponse:
+      type: object
+      required: [message, code, deletedAt]
+      properties:
+        message:
+          type: string
+          description: Human-readable confirmation message.
+          example: "Short URL aB3xK7z and all associated data have been permanently deleted."
+        code:
+          type: string
+          description: The short code that was deleted.
+          example: "aB3xK7z"
+        deletedAt:
+          type: string
+          format: date-time
+          description: ISO 8601 timestamp at which the deletion was performed.
+          example: "2024-03-15T14:22:10.000Z"
+
+    HealthResponse:
+      type: object
+      required: [status, timestamp]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+          description: Always "ok" for a running process.
+          example: "ok"
+        timestamp:
+          type: string
+          format: date-time
+          description: Server time at the moment the probe was evaluated.
+          example: "2024-03-15T10:30:00.000Z"
+
+    ReadinessResponse:
+      type: object
+      required: [status, timestamp, checks]
+      properties:
+        status:
+          type: string
+          enum: [ready, unavailable]
+          description: >
+            "ready" if all dependency checks passed, "unavailable" if any
+            check failed.
+          example: "ready"
+        timestamp:
+          type: string
+          format: date-time
+          description: Server time at the moment the probe was evaluated.
+          example: "2024-03-15T10:30:00.000Z"
+        checks:
+          type: object
+          required: [database, cache]
+          properties:
+            database:
+              $ref: '#/components/schemas/DependencyCheck'
+            cache:
+              $ref: '#/components/schemas/CacheCheck'
+
+    DependencyCheck:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, error]
+          example: "ok"
+        latencyMs:
+          type: integer
+          nullable: true
+          description: Round-trip probe latency in milliseconds, or null on error.
+          minimum: 0
+          example: 2
+        error:
+          type: string
+          nullable: true
+          description: Error message if status is "error", otherwise omitted.
+          example: null
+
+    CacheCheck:
+      type: object
+      required: [status, entries, maxEntries]
+      properties:
+        status:
+          type: string
+          enum: [ok, error]
+          example: "ok"
+        entries:
+          type: integer
+          minimum: 0
+          description: Current number of entries in the LRU cache.
+          example: 847
+        maxEntries:
+          type: integer
+          description: Maximum capacity of the LRU cache.
+          example: 10000
+        error:
+          type: string
+          nullable: true
+          description: Error message if status is "error", otherwise omitted.
+          example: null
+
+    ErrorEnvelope:
+      type: object
+      required: [error, message, statusCode, correlationId, timestamp]
+      properties:
+        error:
+          type: string
+          description: Machine-readable error code.
+          example: "VALIDATION_ERROR"
+        message:
+          type: string
+          description: Human-readable description of the error.
+          example: "The 'url' field must be a valid absolute URL with http or https scheme."
+        statusCode:
+          type: integer
+          description: HTTP status code mirrored in the response body.
+          example: 400
+        correlationId:
+          type: string
+          description: >
+            Request correlation ID generated by the middleware layer.
+            Include this value when reporting issues.
+          example: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+        timestamp:
+          type: string
+          format: date-time
+          description: Server time at which the error was generated.
+          example: "2024-03-15T10:30:00.000Z"
+        details:
+          type: array
+          description: >
+            Optional array of field-level validation errors. Present on 400
+            responses from Zod schema failures.
+          items:
+            type: object
+            required: [field, message]
+            properties:
+              field:
+                type: string
+                description: JSON path of the field that failed validation.
+                example: "body.url"
+              message:
+                type: string
+                description: Validation failure description for this field.
+                example: "Invalid URL format"
+
+  responses:
+
+    BadRequest:
+      description: >
+        Request validation failed. The request body or query parameters did
+        not satisfy the schema requirements enforced by Zod.
+      headers:
+        X-Correlation-Id:
+          description: Correlation ID for tracing this request through logs.
+          schema:
+            type: string
+          example: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            error: "VALIDATION_ERROR"
+            message: "Request body validation failed."
+            statusCode: 400
+            correlationId: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+            timestamp: "2024-03-15T10:30:00.000Z"
+            details:
+              - field: "body.url"
+                message: "Invalid URL format. Must be an absolute URL with http or https scheme."
+              - field: "body.alias"
+                message: "Alias must be 3–32 characters and match [A-Za-z0-9_-]."
+
+    Unauthorized:
+      description: >
+        No management token was supplied or the Authorization header is
+        malformed. Include the token as: Authorization: Bearer <token>
+      headers:
+        WWW-Authenticate:
+          description: Authentication challenge.
+          schema:
+            type: string
+          example: 'Bearer realm="URL Shortener Management API"'
+        X-Correlation-Id:
+          schema:
+            type: string
+          example: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            error: "MISSING_TOKEN"
+            message: "Authorization header is required. Provide your management token as a Bearer token."
+            statusCode: 401
+            correlationId: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+            timestamp: "2024-03-15T10:30:00.000Z"
+
+    Forbidden:
+      description: >
+        The supplied management token does not match the token issued for
+        this short URL.
+      headers:
+        X-Correlation-Id:
+          schema:
+            type: string
+          example: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            error: "FORBIDDEN"
+            message: "The provided management token is not valid for this short URL."
+            statusCode: 403
+            correlationId: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+            timestamp: "2024-03-15T10:30:00.000Z"
+
+    NotFound:
+      description: >
+        No short URL with the specified code exists. It may never have existed
+        or may have been deleted.
+      headers:
+        X-Correlation-Id:
+          schema:
+            type: string
+          example: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            error: "NOT_FOUND"
+            message: "No short URL found for code 'aB3xK7z'."
+            statusCode: 404
+            correlationId: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+            timestamp: "2024-03-15T10:30:00.000Z"
+
+    Gone:
+      description: >
+        The short URL existed but its TTL has elapsed. It is permanently
+        expired and will no longer redirect.
+      headers:
+        X-Correlation-Id:
+          schema:
+            type: string
+          example: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            error: "LINK_EXPIRED"
+            message: "The short URL 'aB3xK7z' has expired and is no longer available."
+            statusCode: 410
+            correlationId: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+            timestamp: "2024-03-15T10:30:00.000Z"
+
+    Conflict:
+      description: >
+        The requested custom alias is already in use by another short URL.
+        Choose a different alias or omit the field to receive an auto-generated code.
+      headers:
+        X-Correlation-Id:
+          schema:
+            type: string
+          example: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            error: "ALIAS_CONFLICT"
+            message: "The alias 'launch24' is already in use. Choose a different alias."
+            statusCode: 409
+            correlationId: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+            timestamp: "2024-03-15T10:30:00.000Z"
+
+    TooManyRequests:
+      description: >
+        Rate limit exceeded. POST /shorten allows 20 requests per minute per IP.
+        The redirect endpoint allows 200 requests per minute per IP.
+        Retry after the number of seconds indicated in the Retry-After header.
+      headers:
+        Retry-After:
+          description: Number of seconds to wait before retrying.
+          schema:
+            type: integer
+          example: 47
+        X-RateLimit-Limit:
+          description: Maximum number of requests allowed in the current window.
+          schema:
+            type: integer
+          example: 20
+        X-RateLimit-Remaining:
+          description: Number of requests remaining in the current window.
+          schema:
+            type: integer
+          example: 0
+        X-RateLimit-Reset:
+          description: Unix timestamp (seconds) at which the rate limit window resets.
+          schema:
+            type: integer
+          example: 1710499847
+        X-Correlation-Id:
+          schema:
+            type: string
+          example: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            error: "RATE_LIMIT_EXCEEDED"
+            message: "Too many requests. You have exceeded the rate limit. Retry after 47 seconds."
+            statusCode: 429
+            correlationId: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+            timestamp: "2024-03-15T10:30:00.000Z"
+
+    InternalServerError:
+      description: >
+        An unexpected error occurred on the server. The correlation ID in the
+        response body can be used to locate the full error trace in server logs.
+      headers:
+        X-Correlation-Id:
+          schema:
+            type: string
+          example: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorEnvelope'
+          example:
+            error: "INTERNAL_SERVER_ERROR"
+            message: "An unexpected error occurred. Please try again later."
+            statusCode: 500
+            correlationId: "req_7f3a2b1c-4d5e-6f7a-8b9c-0d1e2f3a4b5c"
+            timestamp: "2024-03-15T10:30:00.000Z"
