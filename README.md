@@ -1,6 +1,6 @@
 # Agentic SDLC Orchestrator
 
-**Author:** Karan Singh Rajpurohit
+**Author:** KaranSingh Rajpurohit
 
 An AI-powered system that transforms a natural language requirement into production-ready code through a fully orchestrated Software Development Lifecycle (SDLC) pipeline — with human approval gates, policy guardrails, self-healing tests, and audit-grade observability.
 
